@@ -7,7 +7,12 @@
 !/build.py
 !/compact_data.inl
 !/compact_view.inl
+!/compact_actions.inl
+!/compact_dialog.rc2
+!/compact_confirmation.inl
 !/test.cpp
 !/assets/
 !/assets/panel-light.png
 !/assets/panel-dark.png
+!/assets/confirm-light.png
+!/assets/confirm-dark.png

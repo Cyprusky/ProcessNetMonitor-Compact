@@ -1,4 +1,5 @@
 #include "plugin_main.cpp"
+#include "compact_dialog.rc2"
 #include <cstdio>
 #include <cmath>
 #define CHECK(x) do{if(!(x)){printf("FAILED: %s:%d\n",#x,__LINE__);return 1;}}while(0)
@@ -23,6 +24,168 @@ struct SampleHost final : ITrafficMonitor {
     const wchar_t* GetStringRes(const wchar_t*,const wchar_t*) override {return L"";}
 };
 struct CompactViewTest {
+    // The only processes used in the interactive tests are copies of
+    // this test executable, waiting on a temporary event with a timeout.
+    struct Worker {
+        HANDLE done=nullptr,process=nullptr;
+        ProcTraffic sample;
+        bool Start(int number) {
+            wchar_t exe[1024]{};
+            DWORD n=GetModuleFileNameW(nullptr,exe,_countof(exe));
+            if(!n || n>=_countof(exe))return false;
+            std::wstring ev=L"Local\\PNM-compact-test-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(number);
+            done=CreateEventW(nullptr,TRUE,FALSE,ev.c_str());
+            if(!done || GetLastError()==ERROR_ALREADY_EXISTS)return false;
+            std::wstring cmd=std::wstring(L"\"")+exe+L"\" --fixture "+ev;
+            STARTUPINFOW si{sizeof(si)};
+            PROCESS_INFORMATION pi{};
+            if(!CreateProcessW(exe,cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi))return false;
+            CloseHandle(pi.hThread);
+            process=pi.hProcess;
+            FILETIME t{},e{},k{},u{};
+            if(!GetProcessTimes(process,&t,&e,&k,&u))return false;
+            sample.owner_ct=(ULONGLONG(t.dwHighDateTime)<<32)|t.dwLowDateTime;
+            sample.pid=pi.dwProcessId;
+            sample.exe_path=exe;
+            sample.name=sample.exe_path.substr(sample.exe_path.find_last_of(L"\\/")+1);
+            sample.speed_up=number*64000.;
+            sample.speed_down=number*1024.;
+            return true;
+        }
+        ~Worker(){
+            if(done)SetEvent(done);
+            if(process){WaitForSingleObject(process,3000);CloseHandle(process);}
+            if(done)CloseHandle(done);
+        }
+    };
+    static inline DWORD choose=0;
+    static inline bool group=false,answered=false,failed=false;
+    static BOOL CALLBACK Respond(HWND dlg,LPARAM) {
+        auto& p=CProcessNetPlugin::Instance().m_popup;
+        if(GetWindow(dlg,GW_OWNER)!=p.GetHwnd() || !IsWindowVisible(dlg))return TRUE;
+        if(!GetDlgItem(dlg,PNM_END_NAME)){
+            wchar_t msg[160]{};
+            GetDlgItemTextW(dlg,65535,msg,160);
+            printf("Unexpected dialog, error %lu, message length %zu\n",GetLastError(),wcslen(msg));
+            failed=true;
+            SendMessageW(dlg,WM_CLOSE,0,0);
+            return FALSE;
+        }
+        HWND list=GetDlgItem(dlg,PNM_END_LIST),ok=GetDlgItem(dlg,IDOK);
+        RECT frame{};
+        GetClientRect(dlg,&frame);
+        int w,h;p.CalcLayout(w,h);
+        if((GetWindowLongW(dlg,GWL_STYLE)&WS_CAPTION) || frame.right!=w || frame.bottom!=h ||
+           !(GetWindowLongW(ok,GWL_STYLE)&BS_OWNERDRAW))failed=true;
+        if(bool(list)!=group || bool(IsWindowEnabled(ok))==group || !p.IsMenuOpen()){
+            printf("Unexpected confirmation state: list %d group %d enabled %d menu %d\n",bool(list),group,IsWindowEnabled(ok),p.IsMenuOpen());
+            failed=true;
+        }
+        if(group && list){
+            if(SendMessageW(list,LB_GETCOUNT,0,0)!=2 || SendMessageW(list,LB_GETCURSEL,0,0)!=LB_ERR)failed=true;
+            // A refresh inside the nested modal loop must not change the target.
+            p.UpdateData({},0,0,nullptr);
+            if(choose){
+                int index=-1;
+                for(int i=0;i<2;i++){
+                    wchar_t text[192]{};
+                    SendMessageW(list,LB_GETTEXT,i,(LPARAM)text);
+                    if(wcstoul(text,nullptr,10)==choose)index=i;
+                }
+                if(index<0)failed=true;
+                else{
+                    SendMessageW(list,LB_SETCURSEL,index,0);
+                    SendMessageW(dlg,WM_COMMAND,MAKEWPARAM(PNM_END_LIST,LBN_SELCHANGE),(LPARAM)list);
+                    if(!IsWindowEnabled(ok))failed=true;
+                }
+            }
+        }
+        answered=true;
+        SendDlgItemMessageW(dlg,choose && !failed?IDOK:IDCANCEL,BM_CLICK,0,0);
+        return FALSE;
+    }
+    static void CALLBACK OnTimer(HWND,UINT,UINT_PTR,DWORD){
+        EnumThreadWindows(GetCurrentThreadId(),Respond,0);
+    }
+    static bool Answer(CTooltipPopup& p,LPARAM point,bool multiple,DWORD pid=0){
+        choose=pid;group=multiple;answered=failed=false;
+        UINT_PTR timer=SetTimer(nullptr,0,35,OnTimer);
+        if(!timer)return false;
+        p.HandleMessage(WM_LBUTTONDOWN,0,point);
+        if(!p.m_endDown)printf("Hit test missed: hot %d canEnd %d\n",p.m_hotRow,p.m_canEnd);
+        p.HandleMessage(WM_LBUTTONUP,0,point);
+        KillTimer(nullptr,timer);
+        if(!answered)printf("No dialog handled. Last error %lu\n",GetLastError());
+        return answered && !failed && !p.IsMenuOpen();
+    }
+    static int actions(CProcessNetPlugin& plugin,CTooltipPopup& p) {
+        Worker first,second;
+        CHECK(first.Start(1) && second.Start(2));
+        std::vector<CTooltipPopup::ProcDisplayInfo> rows;
+        auto update=[&](std::vector<ProcTraffic> s){
+            plugin.GetProcessDisplayInfo(rows,s);
+            p.UpdateData(rows,0,0,nullptr);
+        };
+        auto center=[](RECT r){return MAKELPARAM((r.left+r.right)/2,(r.top+r.bottom)/2);};
+        auto move=[&](LPARAM pt){p.HandleMessage(WM_MOUSEMOVE,0,pt);};
+        auto leave=[&](){p.HandleMessage(WM_MOUSELEAVE,0,0);};
+        auto wrong=first.sample;
+        ++wrong.owner_ct;
+        update({wrong});
+        draw(p,1.0f,false,L"locked.bmp");
+        move(center(p.m_rowRects[0]));
+        CHECK(p.m_hotRow==0 && !p.m_canEnd);
+        draw(p,1.0f,false,L"locked.bmp");
+        leave();
+        wrong=first.sample;wrong.pid=4;
+        update({wrong});move(center(p.m_rowRects[0]));CHECK(!p.m_canEnd);leave();
+        wrong.pid=GetCurrentProcessId();
+        update({wrong});move(center(p.m_rowRects[0]));CHECK(!p.m_canEnd);leave();
+        wrong=first.sample;wrong.exe_path+=L".old";
+        update({wrong});move(center(p.m_rowRects[0]));CHECK(!p.m_canEnd);leave();
+        wrong=first.sample;wrong.owner_ct=0;
+        update({wrong});move(center(p.m_rowRects[0]));CHECK(!p.m_canEnd);leave();
+        ProcTraffic other;
+        other.name=L"Sample.exe";other.pid=4;
+        update({first.sample,other});
+        for(float scale:{1.0f,1.25f,1.5f,2.0f}){
+            draw(p,scale,false,L"hover.bmp");
+            auto x=center(p.m_endRects[0]);
+            move(center(p.m_rowRects[0]));
+            CHECK(p.m_hotRow==0 && p.m_canEnd && !p.m_endHot);
+            draw(p,scale,false,L"hover.bmp");
+            move(x);CHECK(p.m_endHot);
+            p.HandleMessage(WM_LBUTTONDOWN,0,x);CHECK(p.m_endDown);
+            p.HandleMessage(WM_LBUTTONUP,0,center(p.m_rowRects[0]));
+            CHECK(!p.m_endDown && GetCapture()!=p.m_hwnd);
+            leave();
+        }
+        move(center(p.m_rowRects[0]));
+        other.speed_up=1000000;
+        update({first.sample,other});
+        CHECK(p.m_hotRow==0 && p.m_procs[0].members.front().pid==first.sample.pid);
+        auto x=center(p.m_endRects[0]);move(x);
+        p.HandleMessage(WM_LBUTTONDOWN,0,x);
+        update({second.sample,other});
+        CHECK(!p.m_endDown && GetCapture()!=p.m_hwnd);
+        p.HandleMessage(WM_LBUTTONUP,0,x);
+        leave();
+        update({first.sample});move(x);
+        CHECK(Answer(p,x,false));
+        CHECK(WaitForSingleObject(first.process,0)==WAIT_TIMEOUT);
+        update({first.sample,second.sample});move(center(p.m_rowRects[0]));
+        CHECK(p.m_procs[0].members.size()==2);
+        draw(p,2.0f,true,L"hover-group.bmp");
+        move(x);CHECK(Answer(p,x,true));
+        CHECK(WaitForSingleObject(second.process,0)==WAIT_TIMEOUT);
+        update({first.sample,second.sample});move(x);
+        CHECK(Answer(p,x,true,first.sample.pid));
+        CHECK(WaitForSingleObject(first.process,2000)==WAIT_OBJECT_0);
+        CHECK(WaitForSingleObject(second.process,0)==WAIT_TIMEOUT);
+        update({first.sample});move(x);CHECK(!p.m_canEnd);leave();
+        puts("PASS: hover, pinning, drag cancel, session and instance checks, modal cancel, one chosen worker only");
+        return 0;
+    }
     static void draw(CTooltipPopup& p,float scale,bool dark,const wchar_t* file) {
         p.m_dark_mode=dark; p.m_dpi_scale=scale;p.RecreateScaledResources();
         int w,h;p.CalcLayout(w,h);
@@ -108,7 +271,17 @@ struct CompactViewTest {
         for(int i=0;i<10;i++)draw(p,1.0f+(i%3)*0.25f,false,L"empty.bmp");
         CHECK(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=before+1);
         printf("PASS: taskbar text, independent process totals, fallback, tooltip matching, name aggregation, sorting, top 5, DPI, GDI lifetime\n");
+        CHECK(actions(plugin,p)==0);
         return 0;
     }
 };
-int main(){return CompactViewTest::run();}
+int wmain(int argc,wchar_t** argv){
+    if(argc==3 && !wcscmp(argv[1],L"--fixture")){
+        HANDLE done=OpenEventW(SYNCHRONIZE,FALSE,argv[2]);
+        if(!done)return 2;
+        WaitForSingleObject(done,15000);
+        CloseHandle(done);
+        return 0;
+    }
+    return CompactViewTest::run();
+}

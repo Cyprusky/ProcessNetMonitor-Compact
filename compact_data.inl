@@ -64,6 +64,7 @@ void CProcessNetPlugin::GetProcessDisplayInfo(
         if (fresh) out.push_back({name,{},0,0});
         auto& row=out[it->second];
         if (row.exe_path.empty()) row.exe_path=s.exe_path;
+        row.members.push_back({s.pid,s.owner_ct,s.exe_path,s.speed_up,s.speed_down});
         row.speed_up+=s.speed_up;
         row.speed_down+=s.speed_down;
     }

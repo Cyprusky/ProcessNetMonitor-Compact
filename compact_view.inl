@@ -116,16 +116,57 @@ void CTooltipPopup::DrawContent(HDC dc,int w,int h,bool content_only) {
     };
     head(m_rcSectionUp,false,m_hover_up);head(m_rcSectionDown,true,m_hover_down);
     const int rows=m_displayRows;
+    const COLORREF danger=dark?RGB(255,154,149):RGB(182,46,41);
+    const COLORREF tint=dark?RGB(89,49,52):RGB(252,226,224);
+    const COLORREF rowWash=dark?RGB(54,58,64):RGB(237,242,247);
     if(m_procs.empty())text(L"暂无进程流量",m_font_small,sub,pad,bottom,end,bottom+px(rows*31),DT_CENTER);
     for(int i=0;i<rows && i<int(m_procs.size());i++){
         const auto& row=m_procs[i];
         int y=bottom+px(i*31), y2=bottom+px((i+1)*31), cy=(y+y2)/2;
+        int edge=tx-col, cx=edge-px(14);
+        m_rowRects[i]={pad-px(6),y,end+px(6),y2};
+        m_endRects[i]={cx-px(12),cy-px(12),cx+px(12),cy+px(12)};
+        const bool hot=m_hotRow==i;
+        if(hot)box(pad-px(6),y,end+px(6),y2,rowWash);
         if(i)box(pad,y,end,y+thick,rowline);
         int size=px(19);
         HICON icon=LookupProcessIcon(row.exe_path);
         if(!icon) icon=LoadIconW(nullptr,IDI_APPLICATION);
         if(icon)DrawIconEx(dc,pad,cy-size/2,icon,size,size,0,nullptr,DI_NORMAL);
-        text(row.name.c_str(),m_font_small,fg,pad+px(27),y,tx-col-px(2),y2);
+        int right=hot?edge-px(29):edge-px(2);
+        if(row.members.size()>1){
+            auto count=L" ("+std::to_wstring(row.members.size())+L")";
+            int countWidth=extent(count.c_str(),m_font_label);
+            int left=min(right-countWidth,pad+px(27)+extent(row.name.c_str(),m_font_small));
+            text(count.c_str(),m_font_label,sub,left,y,left+countWidth,y2);
+            right=left;
+        }
+        text(row.name.c_str(),m_font_small,fg,pad+px(27),y,right,y2);
+        if(hot && m_canEnd){
+            // Paint and hit-test at the boundary of the name column. Do
+            // not move either speed column or resize the host window.
+            COLORREF bg=m_endHot?danger:tint;
+            SelectObject(dc,GetStockObject(NULL_PEN));
+            SelectObject(dc,GetStockObject(DC_BRUSH));
+            SetDCBrushColor(dc,bg);
+            RoundRect(dc,cx-px(11),cy-px(11),cx+px(11)+1,cy+px(11)+1,px(8),px(8));
+            COLORREF ink=m_endHot?(dark?RGB(65,12,10):RGB(255,255,255)):danger;
+            int k=px(4);
+            HPEN pen=CreatePen(PS_SOLID,max(1,int(std::lround(1.45*m_dpi_scale))),ink);
+            if(pen){
+                auto old=SelectObject(dc,pen);
+                MoveToEx(dc,cx-k,cy-k,nullptr);LineTo(dc,cx+k+1,cy+k+1);
+                MoveToEx(dc,cx-k,cy+k,nullptr);LineTo(dc,cx+k+1,cy-k-1);
+                SelectObject(dc,old);DeleteObject(pen);
+            }
+        }else if(hot){
+            int k=px(5),s=px(3);
+            box(cx-k,cy-px(1),cx+k+1,cy+px(6),sub);
+            box(cx,cy+px(1),cx+thick,cy+px(4),rowWash);
+            stroke(cx-s,cy,cx-s,cy-px(5),sub);
+            stroke(cx+s,cy,cx+s,cy-px(5),sub);
+            stroke(cx-s,cy-px(5),cx+s,cy-px(5),sub);
+        }
         auto cell=[&](int edge,double speed,COLORREF color){
             auto str=speedStr(speed);
             HFONT f=extent(str.c_str(),m_font_small)>col-px(3)?m_font_label:m_font_small;

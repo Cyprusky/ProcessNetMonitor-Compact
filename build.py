@@ -60,7 +60,8 @@ def prepare(work):
                 dst.parent.mkdir(exist_ok=True, parents=True)
                 dst.write_bytes(archive.read(name))
     (src / "PluginInterface.h").write_bytes(fetch(INTERFACE))
-    for name in ("compact_data.inl", "compact_view.inl"):
+    for name in ("compact_data.inl", "compact_view.inl", "compact_actions.inl",
+                 "compact_confirmation.inl", "compact_dialog.rc2"):
         shutil.copyfile(ROOT / name, src / name)
     apply(src)
 
@@ -76,7 +77,7 @@ def build(work, test):
                   "/OPT:REF", "/OPT:ICF", "/DYNAMICBASE", "/NXCOMPAT", "/guard:cf"]
     def run(*args):
         subprocess.run(args, cwd=work, check=True)
-    run(tools["rc"], "/nologo", "/fo", "resource.res", r"src\resource.rc")
+    run(tools["rc"], "/nologo", "/c65001", "/Isrc", "/fo", "resource.res", r"src\resource.rc")
     run(tools["cl"], *flags, "/MP4", *(f"src/{u}.cpp" for u in UNITS))
     objects = [u + ".obj" for u in UNITS]
     run(tools["link"], "/nologo", "/DLL", "/OUT:ProcessNetMonitor.dll", *objects, *link_flags)
@@ -135,6 +136,7 @@ def portable(plugin, host, host_license):
             "1. 请先退出正在运行的 TrafficMonitor，完整解压到独立、可信且可写的文件夹。\r\n"
             "2. 双击 TrafficMonitor 文件夹中的 TrafficMonitor.exe。\r\n"
             "3. 鼠标停在任务栏网速条上，点上传或下载切换排序，点查看详细打开进程明细。\r\n\r\n"
+            "鼠标移到进程行可点 ×，确认后只结束所选 PID。强制结束可能丢失未保存的内容。\r\n"
             "如提示缺少 MFC 或 VC++ DLL，请从微软官网下载并安装 x64 运行库，再打开程序。\r\n"
             "https://aka.ms/vc14/vc_redist.x64.exe\r\n\r\n"
             "浮窗顶部跟随任务栏，进程列表单独采样。完整的 ETW 统计可能需要管理员权限。\r\n"
