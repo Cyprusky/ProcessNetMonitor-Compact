@@ -132,12 +132,13 @@ struct Card {
         MoveWindow(GetDlgItem(dlg,IDCANCEL),x,bottom-px(46),mid-px(5)-x,px(33),FALSE);
         MoveWindow(GetDlgItem(dlg,IDOK),mid+px(5),bottom-px(46),r-mid-px(5),px(33),FALSE);
     }
-    void item(HDC dc,RECT rc,const Member& m,bool selected,bool focus) const {
+    void item(HDC dc,RECT rc,const Member& m,bool selected,bool focus,bool hot=false) const {
         int x=rc.left,y=rc.top,r=rc.right,b=rc.bottom,cy=(y+b)/2;
-        fill(dc,x,y,r,b,selected?over:face);
+        COLORREF hover=dark?RGB(65,76,90):RGB(222,237,253);
+        fill(dc,x,y,r,b,hot?hover:(selected?over:face));
         fill(dc,x,b-1,r,b,line);
         int cx=x+px(8),rad=px(7);
-        rounded(dc,cx-rad,cy-rad,cx+rad,cy+rad,rad,face,selected?blue:sub);
+        rounded(dc,cx-rad,cy-rad,cx+rad,cy+rad,rad,face,(selected||hot)?blue:sub);
         if(selected){
             int sz=px(4);
             rounded(dc,cx-sz,cy-sz,cx+sz,cy+sz,sz,blue,blue);
@@ -149,16 +150,18 @@ struct Card {
         text(dc,d,labelFont,down,r-px(92),y,r,b,DT_RIGHT);
         if(focus)DrawFocusRect(dc,&rc);
     }
-    void button(HDC dc,RECT rc,bool ok,bool enabled,bool pressed,bool focus,const wchar_t* caption) const {
+    void button(HDC dc,RECT rc,bool ok,bool enabled,bool pressed,bool focus,const wchar_t* caption,bool hot=false) const {
         fill(dc,rc.left,rc.top,rc.right,rc.bottom,footer);
-        auto bg=pressed?over:face;
+        auto bg=hot?(dark?RGB(64,76,91):RGB(222,237,253)):face;
+        if(pressed)bg=dark?RGB(73,91,112):RGB(197,220,248);
         auto fg=ink;
         if(ok){
             bg=enabled?(dark?RGB(255,171,166):RGB(186,48,43)):(dark?RGB(58,63,71):RGB(236,239,242));
-            if(pressed && enabled)bg=dark?RGB(255,191,188):RGB(155,36,31);
+            if(hot && enabled)bg=dark?RGB(255,197,193):RGB(157,32,28);
+            if(pressed && enabled)bg=dark?RGB(236,140,135):RGB(127,24,21);
             fg=enabled?(dark?RGB(46,16,15):RGB(255,255,255)):sub;
         }
-        rounded(dc,rc.left,rc.top,rc.right,rc.bottom,px(4),bg,focus?blue:(ok?bg:line));
+        rounded(dc,rc.left,rc.top,rc.right,rc.bottom,px(4),bg,(focus||(!ok&&hot))?blue:(ok?bg:line));
         text(dc,caption,body,fg,rc.left,rc.top,rc.right,rc.bottom,DT_CENTER);
     }
 };

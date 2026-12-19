@@ -60,6 +60,31 @@ struct CompactViewTest {
     };
     static inline DWORD choose=0;
     static inline bool group=false,answered=false,failed=false;
+    static bool HoverFeedback(HWND control,bool expectChange,int item=-1){
+        RECT rc{};
+        if(item<0)GetClientRect(control,&rc);
+        else if(SendMessageW(control,LB_GETITEMRECT,item,(LPARAM)&rc)==LB_ERR)return false;
+        const int x=rc.right-12,y=rc.top+7;
+        auto color=[&](){
+            // Flush only repaints requested by the control itself.
+            UpdateWindow(control);
+            HDC dc=GetDC(control);
+            COLORREF value=GetPixel(dc,x,y);
+            ReleaseDC(control,dc);
+            return value;
+        };
+        SendMessageW(control,WM_MOUSELEAVE,0,0);
+        auto normal=color();
+        SendMessageW(control,WM_MOUSEMOVE,0,MAKELPARAM(x,y));
+        auto hovered=color();
+        SendMessageW(control,WM_MOUSELEAVE,0,0);
+        auto restored=color();
+        bool pass=normal!=CLR_INVALID && hovered!=CLR_INVALID && restored==normal &&
+                  (hovered!=normal)==expectChange;
+        if(!pass)printf("Hover mismatch: control %d row %d normal %lx hover %lx restored %lx\n",
+                        GetDlgCtrlID(control),item,normal,hovered,restored);
+        return pass;
+    }
     static BOOL CALLBACK Respond(HWND dlg,LPARAM) {
         auto& p=CProcessNetPlugin::Instance().m_popup;
         if(GetWindow(dlg,GW_OWNER)!=p.GetHwnd() || !IsWindowVisible(dlg))return TRUE;
@@ -81,7 +106,10 @@ struct CompactViewTest {
             printf("Unexpected confirmation state: list %d group %d enabled %d menu %d\n",bool(list),group,IsWindowEnabled(ok),p.IsMenuOpen());
             failed=true;
         }
+        if(!HoverFeedback(GetDlgItem(dlg,IDCANCEL),true))failed=true;
+        if(!HoverFeedback(ok,!group))failed=true;
         if(group && list){
+            if(!HoverFeedback(list,true,0) || !HoverFeedback(list,true,1))failed=true;
             if(SendMessageW(list,LB_GETCOUNT,0,0)!=2 || SendMessageW(list,LB_GETCURSEL,0,0)!=LB_ERR)failed=true;
             // A refresh inside the nested modal loop must not change the target.
             p.UpdateData({},0,0,nullptr);
@@ -96,7 +124,8 @@ struct CompactViewTest {
                 else{
                     SendMessageW(list,LB_SETCURSEL,index,0);
                     SendMessageW(dlg,WM_COMMAND,MAKEWPARAM(PNM_END_LIST,LBN_SELCHANGE),(LPARAM)list);
-                    if(!IsWindowEnabled(ok))failed=true;
+                    if(!IsWindowEnabled(ok) || !HoverFeedback(ok,true))failed=true;
+                    if(!HoverFeedback(list,true,1-index) || SendMessageW(list,LB_GETCURSEL,0,0)!=index)failed=true;
                 }
             }
         }
@@ -173,9 +202,15 @@ struct CompactViewTest {
         update({first.sample});move(x);
         CHECK(Answer(p,x,false));
         CHECK(WaitForSingleObject(first.process,0)==WAIT_TIMEOUT);
+        draw(p,1.25f,true,L"dark-hover.bmp");
+        x=center(p.m_endRects[0]);
+        update({first.sample});move(x);
+        CHECK(Answer(p,x,false));
+        CHECK(WaitForSingleObject(first.process,0)==WAIT_TIMEOUT);
         update({first.sample,second.sample});move(center(p.m_rowRects[0]));
         CHECK(p.m_procs[0].members.size()==2);
         draw(p,2.0f,true,L"hover-group.bmp");
+        x=center(p.m_endRects[0]);
         move(x);CHECK(Answer(p,x,true));
         CHECK(WaitForSingleObject(second.process,0)==WAIT_TIMEOUT);
         update({first.sample,second.sample});move(x);
@@ -183,7 +218,7 @@ struct CompactViewTest {
         CHECK(WaitForSingleObject(first.process,2000)==WAIT_OBJECT_0);
         CHECK(WaitForSingleObject(second.process,0)==WAIT_TIMEOUT);
         update({first.sample});move(x);CHECK(!p.m_canEnd);leave();
-        puts("PASS: hover, pinning, drag cancel, session and instance checks, modal cancel, one chosen worker only");
+        puts("PASS: light/dark button hover and leave, disabled button, PID hover without selection, pinning, drag cancel, session and instance checks, modal cancel, one chosen worker only");
         return 0;
     }
     static void draw(CTooltipPopup& p,float scale,bool dark,const wchar_t* file) {

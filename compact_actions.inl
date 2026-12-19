@@ -83,7 +83,69 @@ struct Choice {
     size_t originalCount;
     Card& card;
     int selected=-1;
+    int hotButton=0,hotItem=-1;
 };
+
+// Owner-drawn buttons and lists receive pointer input in their own child
+// windows. Hover is visual only and must never change the selected PID.
+static void TrackControl(HWND h,Choice& c,int id,LPARAM pos,bool inside){
+    const bool list=id==PNM_END_LIST;
+    int& hot=list?c.hotItem:c.hotButton;
+    const int off=list?-1:0;
+    int next=off;
+    if(inside && IsWindowEnabled(h)){
+        POINT pt{GET_X_LPARAM(pos),GET_Y_LPARAM(pos)};
+        RECT rect{};
+        GetClientRect(h,&rect);
+        if(PtInRect(&rect,pt)){
+            if(list){
+                LRESULT hit=SendMessageW(h,LB_ITEMFROMPOINT,0,pos);
+                if(!HIWORD(hit) && SendMessageW(h,LB_GETITEMRECT,LOWORD(hit),(LPARAM)&rect)!=LB_ERR &&
+                   PtInRect(&rect,pt))next=LOWORD(hit);
+            }else next=id;
+        }
+    }
+    if(!list && next==off && hot!=id)return;
+    if(hot==next)return;
+    if(next!=off){
+        TRACKMOUSEEVENT tme{sizeof(tme),TME_LEAVE,h,0};
+        TrackMouseEvent(&tme);
+    }
+    const int previous=hot;
+    hot=next;
+    if(!list && previous && previous!=id)
+        InvalidateRect(GetDlgItem(GetParent(h),previous),nullptr,FALSE);
+    InvalidateRect(h,nullptr,FALSE);
+}
+
+static LRESULT CALLBACK ControlProc(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR data){
+    auto& c=*reinterpret_cast<Choice*>(data);
+    switch(msg){
+    case WM_MOUSEMOVE:
+        TrackControl(h,c,int(id),lp,true);
+        break;
+    case WM_MOUSELEAVE:
+    case WM_CANCELMODE:
+    case WM_ENABLE:
+        TrackControl(h,c,int(id),0,false);
+        break;
+    case WM_SETCURSOR:
+        if(LOWORD(lp)==HTCLIENT && IsWindowEnabled(h)){
+            SetCursor(LoadCursorW(nullptr,IDC_HAND));
+            return TRUE;
+        }
+        break;
+    case WM_VSCROLL:
+    case WM_MOUSEWHEEL:
+    case WM_KEYDOWN:
+        if(id==PNM_END_LIST)TrackControl(h,c,int(id),0,false);
+        break;
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(h,ControlProc,id);
+        break;
+    }
+    return DefSubclassProc(h,msg,wp,lp);
+}
 
 static INT_PTR CALLBACK Dialog(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
     auto* c=reinterpret_cast<Choice*>(GetWindowLongPtrW(dlg,DWLP_USER));
@@ -91,6 +153,10 @@ static INT_PTR CALLBACK Dialog(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
         c=reinterpret_cast<Choice*>(lp);
         SetWindowLongPtrW(dlg,DWLP_USER,lp);
         c->card.position(dlg);
+        for(int id:{IDCANCEL,IDOK,PNM_END_LIST}){
+            if(HWND h=GetDlgItem(dlg,id))
+                SetWindowSubclass(h,ControlProc,id,reinterpret_cast<DWORD_PTR>(c));
+        }
         const auto& group=c->row.members;
         auto title=c->row.name+L".exe";
         bool multi=c->originalCount>1;
@@ -135,12 +201,13 @@ static INT_PTR CALLBACK Dialog(HWND dlg,UINT msg,WPARAM wp,LPARAM lp) {
         bool focus=(d.itemState&ODS_FOCUS) && !(d.itemState&ODS_NOFOCUSRECT);
         if(d.CtlID==PNM_END_LIST){
             if(d.itemID!=UINT(-1) && d.itemData<c->row.members.size())
-                c->card.item(d.hDC,d.rcItem,c->row.members[d.itemData],(d.itemState&ODS_SELECTED)!=0,focus);
+                c->card.item(d.hDC,d.rcItem,c->row.members[d.itemData],(d.itemState&ODS_SELECTED)!=0,
+                             focus,c->hotItem==int(d.itemID));
         }else if(d.CtlID==IDOK || d.CtlID==IDCANCEL){
             wchar_t caption[64]{};
             GetWindowTextW(d.hwndItem,caption,64);
             c->card.button(d.hDC,d.rcItem,d.CtlID==IDOK,!(d.itemState&ODS_DISABLED),
-                           (d.itemState&ODS_SELECTED)!=0,focus,caption);
+                           (d.itemState&ODS_SELECTED)!=0,focus,caption,c->hotButton==int(d.CtlID));
         }
         return TRUE;
     }

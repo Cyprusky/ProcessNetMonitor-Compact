@@ -29,10 +29,10 @@ def apply(src):
     ])
     patch(src / 'plugin_main.cpp',
           '24c988555bc73eab2b1379880528eb6f1dafb807ce7be675a3d0eb5c3372b6a4',
-          'c4d017d9f4d2ca465b8022dc8859cc2ae7c086e796fd3b559c62c55db8a77545', [
+          '6eef021992ed501e789810f4a82d62c7e8141e6dceeb05ec1b4cb8279fb55461', [
         (905, 905, '        m_popup.SetTrafficSource(m_cached_uses_etw);\n'),
         (909, 909, '    UpdateHostTooltip();\n'),
-        (1147, 1148, '    case TMI_DESCRIPTION: return L"Compact v1.1.0 · 实时进程网速与进程管理";\n'),
+        (1147, 1148, '    case TMI_DESCRIPTION: return L"Compact v1.1.1 · 实时进程网速与进程管理";\n'),
         (1170, 1171, '    m_tooltip_api = false; // Stock 1.86, read individual counters only.\n'),
         (1483, 1554, '#include "compact_data.inl"\n'),
         (1566, 1566, '        m_popup.SetTrafficSource(m_cached_uses_etw);\n'),
