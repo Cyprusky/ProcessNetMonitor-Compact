@@ -1,0 +1,10 @@
+*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/LICENSE
+!/apply_changes.py
+!/build.py
+!/compact_data.inl
+!/compact_view.inl
+!/test.cpp
