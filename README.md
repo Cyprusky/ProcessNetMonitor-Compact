@@ -1,6 +1,27 @@
 # ProcessNetMonitor Compact
 
-在 Windows 任务栏的网速条上停留片刻，一个浮窗就能同时看进程上下行、今日流量和硬件状态。基于 [ProcessNetMonitor v1.20.0](https://github.com/deYangar/ProcessNetMonitor/tree/v1.20.0) 开发，搭配 [TrafficMonitor 官方 V1.86 x64 Lite](https://github.com/zhongyang219/TrafficMonitor/releases/tag/V1.86) 使用。仅修改插件，保留官方 EXE。
+鼠标停在 Windows 任务栏网速条上，即可在一个浮窗里查看实时网速、进程排行、今日流量和硬件状态。
+
+**[下载 Windows x64 便携版](https://github.com/Cyprusky/ProcessNetMonitor-Compact/releases/latest/download/TrafficMonitor-Compact-x64.zip)** · [版本说明与校验值](https://github.com/Cyprusky/ProcessNetMonitor-Compact/releases/latest)
+
+便携版已打包 [TrafficMonitor 官方 V1.86 x64 Lite](https://github.com/zhongyang219/TrafficMonitor/releases/tag/V1.86) 和基于 [ProcessNetMonitor v1.20.0](https://github.com/deYangar/ProcessNetMonitor/tree/v1.20.0) 修改的插件。官方主程序保持原样，无需编译。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/panel-dark.png">
+    <img src="assets/panel-light.png" width="372" alt="浮窗上方显示任务栏实时网速，中间是五行进程的上下行排行，下方展示今日流量、内存、CPU 频率和显卡、硬盘占用">
+  </picture>
+  <br>
+  <sub>插件实际渲染效果，进程、图标和数值均为模拟示例。</sub>
+</p>
+
+## 快速使用
+
+1. 下载 `TrafficMonitor-Compact-x64.zip`。GitHub 自动生成的 `Source code` 仅包含源码。
+2. 退出已运行的 TrafficMonitor，把 ZIP 完整解压到独立、可信且可写的文件夹。
+3. 双击 `TrafficMonitor/TrafficMonitor.exe`，鼠标移到任务栏网速条上，停留片刻。
+
+如提示缺少 `mfc140u.dll`、`msvcp140.dll` 或 `vcruntime140.dll`，请安装 [微软官方 VC++ x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe) 后重试。便携包不内置运行库。部分环境下，完整 ETW 进程统计需要管理员权限。请仅在程序来源可信且目录不允许其他用户写入时使用管理员权限。
 
 ## 悬停和排序
 
@@ -8,9 +29,13 @@
 - 点「查看详细」打开原插件的详情窗口。悬停时临时收起对应网速条的系统提示框，移开后恢复。
 - 下方显示当日已上传和已下载的流量、内存用量、CPU 频率、显卡及硬盘利用率。无法取得的指标显示为横线。
 
-**两处网速为什么可能不同？** 浮窗顶部合计插件同一批采样中的全部进程，包括没进入前五的进程。列表中的 ETW 表示本次数据来自 Windows 事件跟踪。任务栏默认由主程序按网卡计算。两处的采样周期、统计范围和单位取整均可能不同。今日流量由主程序提供，内存来自 Windows。
+**网速怎么看？** 浮窗顶部直接读取官方任务栏的上传、下载速度，沿用相同的单位和精度。两处重绘时机不同，刷新瞬间可能短暂错开。进程排行默认每 0.5 秒独立采样，ETW 表示本次数据来自 Windows 事件跟踪。网卡统计范围、采样时间和可见行数都会影响进程合计，因此不一定等于顶部总速。今日流量由主程序提供，内存来自 Windows。
 
-## 在新电脑上使用
+## 已有官方主程序
+
+先退出 TrafficMonitor，把原插件备份到插件目录外，再从便携包中取出 `TrafficMonitor/plugins/ProcessNetMonitor.dll`，放入现有程序的 `plugins` 文件夹。只替换 DLL 即可沿用原设置。恢复时退出程序并放回原 DLL。
+
+## 从源码构建
 
 准备 Windows x64、Python 3.10 或以上版本、Visual Studio 2022 Build Tools 的「使用 C++ 的桌面开发」组件和 Windows SDK。构建只用 Python 标准库。请在仓库根目录打开 **x64 Native Tools Command Prompt for VS 2022**，运行
 
@@ -20,13 +45,7 @@ python build.py --test --portable
 
 构建脚本下载固定版本的插件源码和官方接口头文件，校验 SHA-256 后在临时目录中应用修改。加上 `--portable` 会一并下载官方主程序，创建含本体和插件的独立压缩包。无需管理员权限即可构建。已有同名输出时会停止，重建前请另存原来的 `dist` 目录。
 
-1. 将 `dist/TrafficMonitor-Compact-x64.zip` 复制到另一台电脑，完整解压到可信、可写的独立目录。目标电脑无需编译器。
-2. 退出已运行的 TrafficMonitor，再打开解压目录中的 `TrafficMonitor.exe`。如果缺少 MFC 或 VC 运行库，可安装 [Microsoft Visual C++ x64 运行库](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist)。
-3. 鼠标移到任务栏网速条上。部分环境中获取完整 ETW 数据需要管理员权限。请先确认程序和插件来源可信。构建脚本不会自动提权、注册开机任务或启动主程序。
-
-## 已有官方主程序
-
-运行 `python build.py --test` 只生成 `dist/ProcessNetMonitor.dll`。退出主程序，把原插件备份到插件目录外，替换 `plugins/ProcessNetMonitor.dll` 后重新打开主程序。如需恢复，退出后放回原 DLL。建议先在独立目录测试，替换插件会沿用已有设置。
+构建产物为 `dist/ProcessNetMonitor.dll` 和 `dist/TrafficMonitor-Compact-x64.zip`。只需要插件时运行 `python build.py --test`。构建过程不会自动提权、注册开机任务或启动主程序。
 
 ## 数据与隐私
 
@@ -42,4 +61,4 @@ python build.py --test --portable
 | `test.cpp` | 用虚构数据测试合并、排序、提示框、缩放与 GDI 资源释放 |
 | `build.py` | 下载校验、编译、测试与本地打包 |
 
-本仓库中新增的代码按 [MIT 许可证](LICENSE) 发布。上游插件源码、接口文件和官方主程序由构建脚本分别获取，权利归各自作者，遵循各自的许可条款。重新分发组合产物前请核对相应授权。本项目由社区独立维护。
+本项目由社区独立维护，新增代码按 [MIT 许可证](LICENSE) 发布。官方主程序及接口遵循 [TrafficMonitor 的 Anti 996 许可](https://github.com/zhongyang219/TrafficMonitor/blob/V1.86/LICENSE)。上游插件 [ProcessNetMonitor 的源码](https://github.com/deYangar/ProcessNetMonitor/blob/v1.20.0/plugin/src/plugin_main.cpp) 在 `TMI_COPYRIGHT` 中标明 MIT。便携包内的 `TrafficMonitor/licenses` 保留各组件的许可与署名。

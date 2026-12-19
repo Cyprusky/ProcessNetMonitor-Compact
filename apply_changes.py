@@ -23,16 +23,18 @@ def apply(src):
 
     patch(src / 'tooltip_popup.h',
           '7b8c578c67cf998ca8ea5458c6042d6861d6b0baa39e3b5f2c95b8c6f2b0c87a',
-          '265d695243de649f43fb8d5f25c49ae6618637507fdfda647bcfdbaef38294b1', [
+          'f29be08f69489b278b88882bd3846ae8427df994cc08b7e4fe12256b7944d512', [
         (28, 28,
             '    struct MachineSample {\n'
             '        double tx=-1,rx=-1,cpu=-1,gpu=-1,disk=-1,ram=0,capacity=0;\n'
             '    };\n'
             '    void SetMachineSample(MachineSample sample) {m_machine=sample;}\n'
+            '    void SetTaskbarRate(bool up,const std::wstring& value) {m_taskbarRate[up ? 0 : 1]=value;}\n'
             '    void SetTrafficSource(bool etw) {m_usingEtw=etw;}\n'),
         (160, 160,
             '    friend struct CompactViewTest;\n'
             '    MachineSample m_machine;\n'
+            '    std::wstring m_taskbarRate[2];\n'
             '    bool m_usingEtw=false, m_sortDown=false, m_ascending=false;\n'
             '    HFONT m_font_label=nullptr, m_font_tag=nullptr, m_big=nullptr, m_bold=nullptr;\n'
             '    int m_displayRows=5;\n'

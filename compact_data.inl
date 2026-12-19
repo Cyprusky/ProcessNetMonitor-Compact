@@ -69,7 +69,28 @@ void CProcessNetPlugin::GetProcessDisplayInfo(
     }
 }
 
+// V1.86 returns a pointer to a single shared CString. Copy each direction
+// immediately, on the UI thread, before the next request overwrites it.
+static void ReadTaskbarRates(ITrafficMonitor* host, CTooltipPopup& popup) {
+    for (bool up : {true, false}) {
+        const auto item=up ? ITrafficMonitor::MI_UP : ITrafficMonitor::MI_DOWN;
+        const wchar_t* value=host ? host->GetMonitorValueString(item, false) : nullptr;
+        if (value && *value) {
+            popup.SetTaskbarRate(up,value);
+        } else if (host) {
+            wchar_t fallback[48]{};
+            FormatSpeed(host->GetMonitorValue(item),fallback,48);
+            popup.SetTaskbarRate(up,fallback);
+        } else {
+            popup.SetTaskbarRate(up,L"");
+        }
+    }
+}
+
 void CProcessNetPlugin::UpdateHostTooltip(bool force) {
+    // Read the already formatted rates on each visible hover tick,
+    // independently from slower hardware counters and process sampling.
+    ReadTaskbarRates(m_app,m_popup);
     const auto now=GetTickCount64();
     if(!force && now-m_host_tooltip_tick<500) return;
     m_host_tooltip_tick=now;

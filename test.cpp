@@ -2,6 +2,26 @@
 #include <cstdio>
 #include <cmath>
 #define CHECK(x) do{if(!(x)){printf("FAILED: %s:%d\n",#x,__LINE__);return 1;}}while(0)
+// Mirror the host's single reusable string buffer and its taskbar mode.
+struct SampleHost final : ITrafficMonitor {
+    wchar_t buf[48]{};
+    const wchar_t* up=L"864 KB/s";
+    const wchar_t* down=L"6.25 MB/s";
+    int GetAPIVersion() override {return 0;}
+    const wchar_t* GetVersion() override {return L"1.86";}
+    double GetMonitorValue(MonitorItem item) override {return item==MI_UP ? 1024 : 0;}
+    const wchar_t* GetMonitorValueString(MonitorItem item,int main) override {
+        if(main || (item!=MI_UP && item!=MI_DOWN))return L"wrong display";
+        wcscpy_s(buf,item==MI_UP ? up : down);
+        return buf;
+    }
+    void ShowNotifyMessage(const wchar_t*) override {}
+    unsigned short GetLanguageId() const override {return 0;}
+    const wchar_t* GetPluginConfigDir() const override {return L"";}
+    int GetDPI(DPIType) const override {return 96;}
+    unsigned int GetThemeColor() const override {return 0;}
+    const wchar_t* GetStringRes(const wchar_t*,const wchar_t*) override {return L"";}
+};
 struct CompactViewTest {
     static void draw(CTooltipPopup& p,float scale,bool dark,const wchar_t* file) {
         p.m_dark_mode=dark; p.m_dpi_scale=scale;p.RecreateScaledResources();
@@ -37,6 +57,9 @@ struct CompactViewTest {
         meterHint.Select(nullptr);
         CHECK(!meterHint.tip);
         DestroyWindow(tip);DestroyWindow(test);
+        SampleHost host;
+        ReadTaskbarRates(&host,p);
+        CHECK(p.m_taskbarRate[0]==L"864 KB/s" && p.m_taskbarRate[1]==L"6.25 MB/s");
         std::vector<ProcTraffic> samples;
         auto add=[&](const wchar_t* n,double u,double d) {
             ProcTraffic proc;proc.name=n;proc.pid=DWORD(123+samples.size());
@@ -53,7 +76,17 @@ struct CompactViewTest {
         p.SetMachineSample({4*gb,12*gb,3.2,18,9,10*gb,16*gb});
         p.SetTrafficSource(true);
         p.UpdateData(shown,128*1024+512,27*1024,nullptr);
+        CHECK(p.m_taskbarRate[0]==L"864 KB/s" && p.m_taskbarRate[1]==L"6.25 MB/s");
+        CHECK(p.m_procs[0].speed_up==128*1024 && p.m_total_down==27*1024);
+        host.up=L"0B/s";host.down=L"10.25";
+        ReadTaskbarRates(&host,p);
+        CHECK(p.m_taskbarRate[0]==L"0B/s" && p.m_taskbarRate[1]==L"10.25");
         draw(p,1.0,false,L"light.bmp");
+        host.up=host.down=L"";
+        ReadTaskbarRates(&host,p);
+        CHECK(p.m_taskbarRate[0]==L"1.0 KB/s" && p.m_taskbarRate[1]==L"0 B/s");
+        ReadTaskbarRates(nullptr,p);
+        CHECK(p.m_taskbarRate[0].empty() && p.m_taskbarRate[1].empty());
         p.PumpIconExtraction(5);
         draw(p,1.25,false,L"normal.bmp");
         draw(p,1.5,true,L"dark.bmp");
@@ -74,7 +107,7 @@ struct CompactViewTest {
         DWORD before=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
         for(int i=0;i<10;i++)draw(p,1.0f+(i%3)*0.25f,false,L"empty.bmp");
         CHECK(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=before+1);
-        printf("PASS: tooltip matching, name aggregation, totals, sorting, top 5, DPI, GDI resource lifetime\n");
+        printf("PASS: taskbar text, independent process totals, fallback, tooltip matching, name aggregation, sorting, top 5, DPI, GDI lifetime\n");
         return 0;
     }
 };

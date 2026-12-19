@@ -67,13 +67,21 @@ void CTooltipPopup::DrawContent(HDC dc,int w,int h,bool content_only) {
     auto header=[&](int x,double rate,bool upload){
         COLORREF c=upload?up:dn;
         text(upload?L"↑ 实时上传":L"↓ 实时下载",m_font_small,c,x,px(10),x+half-pad,px(32));
-        auto speed=speedStr(rate);
-        auto space=speed.find(L' ');
-        const auto number=speed.substr(0,space);
-        const auto unit=speed.substr(space+1);
-        int split=x+extent(number.c_str(),m_big)+px(6);
-        text(number.c_str(),m_big,fg,x,px(31),split,px(64));
-        text(unit.c_str(),m_font_small,sub,split,px(39),x+half-pad,px(63));
+        const auto& host=m_taskbarRate[upload ? 0 : 1];
+        const auto speed=host.empty() ? speedStr(rate) : host;
+        // The host allows both compact units (12MB/s) and hidden units.
+        auto first=speed.find_first_not_of(L" \t");
+        if(first==std::wstring::npos) return;
+        auto pos=speed.find_first_not_of(L"0123456789.,",first);
+        const auto number=pos==first ? speed.substr(first) : speed.substr(first,pos-first);
+        const auto suffix=pos==first ? std::wstring::npos : speed.find_first_not_of(L" \t",pos);
+        const auto unit=suffix==std::wstring::npos ? std::wstring{} : speed.substr(suffix);
+        int right=x+half-pad-px(6);
+        int room=right-x-extent(unit.c_str(),m_font_small)-px(6);
+        HFONT font=extent(number.c_str(),m_big)<=room ? m_big : m_bold;
+        int split=x+min(room,extent(number.c_str(),font))+px(6);
+        text(number.c_str(),font,fg,x,px(31),split,px(64));
+        text(unit.c_str(),m_font_small,sub,split,px(39),right,px(63));
     };
     header(pad,m_total_up,true);header(half+pad,m_total_down,false);
     box(half,px(14),half+thick,px(62),line);

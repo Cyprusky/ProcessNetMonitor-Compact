@@ -26,6 +26,10 @@ HOST = (
     "https://github.com/zhongyang219/TrafficMonitor/releases/download/V1.86/TrafficMonitor_V1.86_x64_Lite.zip",
     "d9774a64268f952b5cb88a1eead399f863f7d4ab64e945f19c096fed89cc1145",
 )
+HOST_LICENSE = (
+    "https://raw.githubusercontent.com/zhongyang219/TrafficMonitor/V1.86/LICENSE",
+    "7523fa7601abdf090a91ca365d3a768e5418292dc151038d0629e67240a33fe6",
+)
 EXE_HASH = "6a907d36c3edbef14a4c10d7f6d9ae9585026fe9c361885c9e8fcf2254633c43"
 UNITS = ("capture", "plugin_main", "tooltip_popup", "opacity_preview", "detail_window",
          "etw_capture", "ip_geo", "signature", "i18n")
@@ -94,8 +98,12 @@ def add_entry(archive, name, data):
     archive.writestr(entry, data)
 
 
-def portable(plugin, host):
+def portable(plugin, host, host_license):
     """Create a fresh package in memory. Never read an existing installation."""
+    if hashlib.sha256(host_license).hexdigest() != HOST_LICENSE[1]:
+        raise ValueError("Unexpected TrafficMonitor license")
+    if hashlib.sha256(host).hexdigest() != HOST[1]:
+        raise ValueError("Unexpected TrafficMonitor archive")
     options = dict(popup_enabled=True, show_speed_items=True, geo_enabled=False,
                    debug_logs=False, crash_dump=False, refresh_ms=500)
     ini = ("[general]\r\ncheck_update_when_start = false\r\n"
@@ -114,6 +122,27 @@ def portable(plugin, host):
         add_entry(output, "TrafficMonitor/plugins/ProcessNetMonitor.dll", plugin)
         add_entry(output, "TrafficMonitor/plugins/ProcessNetMonitor/settings.json",
                   json.dumps(options, indent=2) + "\n")
+        license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+        add_entry(output, "TrafficMonitor/licenses/TrafficMonitor.txt", host_license)
+        add_entry(output, "TrafficMonitor/licenses/Compact.txt", license_text)
+        add_entry(output, "TrafficMonitor/licenses/ProcessNetMonitor.txt",
+                  "ProcessNetMonitor v1.20.0 (upstream)\n"
+                  "https://github.com/deYangar/ProcessNetMonitor/tree/v1.20.0\n"
+                  "License identifier in plugin/src/plugin_main.cpp (TMI_COPYRIGHT) is MIT.\n\n"
+                  + license_text.replace("2026 ProcessNetMonitor Compact contributors", "deYangar"))
+        add_entry(output, "使用说明.txt", (
+            "ProcessNetMonitor Compact  ·  Windows x64\r\n\r\n"
+            "1. 请先退出正在运行的 TrafficMonitor，完整解压到独立、可信且可写的文件夹。\r\n"
+            "2. 双击 TrafficMonitor 文件夹中的 TrafficMonitor.exe。\r\n"
+            "3. 鼠标停在任务栏网速条上，点上传或下载切换排序，点查看详细打开进程明细。\r\n\r\n"
+            "如提示缺少 MFC 或 VC++ DLL，请从微软官网下载并安装 x64 运行库，再打开程序。\r\n"
+            "https://aka.ms/vc14/vc_redist.x64.exe\r\n\r\n"
+            "浮窗顶部跟随任务栏，进程列表单独采样。完整的 ETW 统计可能需要管理员权限。\r\n"
+            "程序运行后会在本机保存设置和流量记录，请只分享原始压缩包。\r\n\r\n"
+            "官方主程序 TrafficMonitor V1.86 x64 Lite，作者 zhongyang219，EXE 未修改。\r\n"
+            "https://github.com/zhongyang219/TrafficMonitor/releases/tag/V1.86\r\n"
+            "插件基于 deYangar 的 ProcessNetMonitor v1.20.0 修改。许可及署名见 TrafficMonitor/licenses。\r\n"
+        ).encode("utf-8-sig"))
     return buffer.getvalue()
 
 
@@ -128,7 +157,7 @@ def main():
         plugin = build(work, args.test)
         products = {"ProcessNetMonitor.dll": plugin}
         if args.portable:
-            products["TrafficMonitor-Compact-x64.zip"] = portable(plugin, fetch(HOST))
+            products["TrafficMonitor-Compact-x64.zip"] = portable(plugin, fetch(HOST), fetch(HOST_LICENSE))
         dist = ROOT / "dist"
         dist.mkdir(exist_ok=True)
         for name, data in products.items():

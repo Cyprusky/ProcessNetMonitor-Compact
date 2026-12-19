@@ -8,3 +8,6 @@
 !/compact_data.inl
 !/compact_view.inl
 !/test.cpp
+!/assets/
+!/assets/panel-light.png
+!/assets/panel-dark.png
